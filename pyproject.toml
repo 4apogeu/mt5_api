@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mt5_bridge"
+version = "2.3.0"
+description = "Socket bridge between Python (TCP server) and an MT5 Expert Advisor (TCP client)"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["mt5_bridge*"]
+exclude = ["mt5_bridge.ui*"]

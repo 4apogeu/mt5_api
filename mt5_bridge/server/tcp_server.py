@@ -2,6 +2,9 @@
 
 import asyncio
 import logging
+import socket
+import sys
+import time
 from typing import Callable, Optional
 
 from ..protocol import (
@@ -18,6 +21,33 @@ DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 1111
 READ_TIMEOUT_SECONDS = 1.0
 COMMAND_TIMEOUT_SECONDS = 30.0
+KEEPALIVE_IDLE_SECONDS = 30
+KEEPALIVE_INTERVAL_SECONDS = 10
+KEEPALIVE_PROBES = 3
+
+
+def enable_keepalive(sock: Optional[socket.socket]) -> None:
+    """Enable TCP keepalive on a socket so dead peers are detected."""
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if sys.platform == "win32":
+            raw = getattr(sock, "_sock", sock)  # unwrap asyncio TransportSocket
+            raw.ioctl(
+                socket.SIO_KEEPALIVE_VALS,
+                (1, KEEPALIVE_IDLE_SECONDS * 1000, KEEPALIVE_INTERVAL_SECONDS * 1000),
+            )
+            return
+        idle_opt = getattr(socket, "TCP_KEEPIDLE", None) or getattr(socket, "TCP_KEEPALIVE", None)
+        if idle_opt is not None:
+            sock.setsockopt(socket.IPPROTO_TCP, idle_opt, KEEPALIVE_IDLE_SECONDS)
+        if hasattr(socket, "TCP_KEEPINTVL"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, KEEPALIVE_INTERVAL_SECONDS)
+        if hasattr(socket, "TCP_KEEPCNT"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, KEEPALIVE_PROBES)
+    except (OSError, AttributeError) as error:
+        logger.warning(f"Could not enable TCP keepalive: {error}")
 
 
 class MT5Connection:
@@ -34,10 +64,17 @@ class MT5Connection:
         self._pending_requests: dict[str, asyncio.Future] = {}
         self._connected = True
         self._client_address = writer.get_extra_info("peername")
+        self._last_response_monotonic: Optional[float] = None
+        enable_keepalive(writer.get_extra_info("socket"))
 
     @property
     def is_connected(self) -> bool:
         return self._connected
+
+    @property
+    def last_response_monotonic(self) -> Optional[float]:
+        """time.monotonic() of the last data received from the EA (None if none yet)."""
+        return self._last_response_monotonic
 
     @property
     def client_address(self) -> tuple:
@@ -78,6 +115,7 @@ class MT5Connection:
                     self._connected = False
                     break
 
+                self._last_response_monotonic = time.monotonic()
                 self._buffer.append(data)
 
                 while True:
@@ -143,6 +181,13 @@ class MT5Server:
     @property
     def connection(self) -> Optional[MT5Connection]:
         return self._connection
+
+    @property
+    def last_response_monotonic(self) -> Optional[float]:
+        """time.monotonic() of the last data from the current EA, or None."""
+        if self._connection is None:
+            return None
+        return self._connection.last_response_monotonic
 
     @property
     def is_connected(self) -> bool:

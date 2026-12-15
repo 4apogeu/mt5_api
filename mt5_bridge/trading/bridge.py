@@ -1,6 +1,7 @@
 """High-level MT5 trading bridge API."""
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Optional, Union
 
@@ -76,6 +77,17 @@ class MT5Bridge:
     @property
     def is_connected(self) -> bool:
         return self._server.is_connected
+
+    @property
+    def last_response_monotonic(self) -> Optional[float]:
+        """time.monotonic() of the last data received from the EA, or None."""
+        return self._server.last_response_monotonic
+
+    @property
+    def seconds_since_last_response(self) -> Optional[float]:
+        """Seconds since the EA last sent anything, or None if never."""
+        last = self._server.last_response_monotonic
+        return None if last is None else time.monotonic() - last
 
     async def start(self) -> None:
         """Start the bridge server."""
