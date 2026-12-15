@@ -4,7 +4,7 @@
 //|                         Uses Windows Winsock for reliable sockets |
 //+------------------------------------------------------------------+
 #property copyright "MT5-Python Bridge"
-#property version   "2.02"
+#property version   "2.03"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -53,7 +53,7 @@ uint           g_socket = INVALID_SOCKET;
 bool           g_connected = false;
 bool           g_wsaInitialized = false;
 datetime       g_lastHeartbeat = 0;
-datetime       g_lastReconnectAttempt = 0;
+uint           g_lastReconnectAttempt = 0;   // GetTickCount() ms (monotonic, independent of market feed)
 string         g_receiveBuffer = "";
 CTrade         g_trade;
 CPositionInfo  g_position;
@@ -65,7 +65,7 @@ ulong          g_t2_receive = 0;  // Timestamp when message was received (for la
 //+------------------------------------------------------------------+
 int OnInit()
 {
-    Print("MT5SocketClient v2.02 initializing (Winsock)...");
+    Print("MT5SocketClient v2.03 initializing (Winsock)...");
     Print("Server: ", ServerAddress, ":", ServerPort);
 
     // Initialize Winsock
@@ -119,7 +119,7 @@ void OnTimer()
     if(!g_connected)
     {
         // Rate-limit reconnection attempts
-        if(TimeCurrent() - g_lastReconnectAttempt >= ReconnectDelayMs / 1000)
+        if(g_lastReconnectAttempt == 0 || GetTickCount() - g_lastReconnectAttempt >= (uint)ReconnectDelayMs)
         {
             ConnectToServer();
         }
@@ -141,7 +141,7 @@ void OnTimer()
 //+------------------------------------------------------------------+
 bool ConnectToServer()
 {
-    g_lastReconnectAttempt = TimeCurrent();
+    g_lastReconnectAttempt = GetTickCount();
 
     if(g_connected)
         return true;
